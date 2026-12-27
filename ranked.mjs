@@ -1,0 +1,168 @@
+// Opt-in ranked recording. Only preflightRanked and submitRanked send requests.
+import { Lab, label } from './lab.mjs'
+import { request, credential } from './http.mjs'
+
+const entries = new WeakSet()
+const task = /^(?:(?:finance|coding|law|reasoning)-[1-3]|final-[12])$/
+const practice = /^(?:finance|coding|law|reasoning)-0$/
+const license = 'ranked-data-v1'
+const free = ['local', 'included', 'free']
+const id = /^[a-zA-Z0-9_-]{1,80}$/
+const program = /^[a-z]{1,3} += +[a-z]{2,3}(?: +(?:[a-z]{1,3}|-?\d{1,6})){1,3}$/
+const reserved = /prompt|secret|wallet|token|thought|authorization|password|api.?key|reasoning|trace|header/i
+const privateText = /[a-z0-9_.+-]@[a-z0-9]|\bsk[-_]|\b(?:prompt|completion|response|output|reasoning|rationale|thoughts?|user\s+input|tool\s+arguments?)\s*:|(?:^|\s)(?:[a-z]:)?\/(?:home|users|root)\/|\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/i
+
+function publicLabel(value) {
+  label(value)
+  if (privateText.test(value))
+    throw Error('Use a public identifier without credentials or addresses')
+  return value
+}
+
+function total(spans, key, supplied, low = 0, limit = 1e9) {
+  const values = spans.map(s => s[key])
+  const known = values.reduce((sum, n) => n === null ? sum : sum + n, 0)
+  const missing = values.includes(null)
+  if (supplied == null) {
+    if (missing) throw Error('Supply the measured full-run ' + key + ' total or recover missing usage')
+    supplied = known
+  }
+  if (!Number.isSafeInteger(supplied) || supplied < low || supplied > limit ||
+      supplied < known || (!missing && supplied !== known))
+    throw Error('Invalid or conflicting ' + key + ' total')
+  return supplied
+}
+
+function metrics(trace, { sourceIds, costBasis, model, inputTokens, outputTokens, costMicros }) {
+  if (!Array.isArray(sourceIds) || sourceIds.length > 64 || new Set(sourceIds).size !== sourceIds.length
+      || [...sourceIds].some(i => typeof i !== 'string' || !id.test(i)))
+    throw Error('Provide distinct evidence IDs in sourceIds or [] if none were used')
+  if (![...free, 'metered', 'estimated'].includes(costBasis)) throw Error('Provide a ranked cost basis')
+  if (trace.elapsedMs > 86400000) throw Error('Ranked solves cannot exceed 24 hours')
+  const billable = [], models = [], counts = new Map(), tools = new Map()
+  for (const span of trace.spans) {
+    if (span.kind === 'model') {
+      models.push(span)
+      counts.set(span.name, (counts.get(span.name) ?? 0) + 1)
+    } else if (span.kind === 'tool') {
+      const key = span.name.toLowerCase()
+      const row = tools.get(key) ?? { tool: span.name, calls: 0, elapsedMs: 0, errors: 0 }
+      row.calls++
+      if (span.status === 'error') row.errors++
+      row.elapsedMs += span.durationMs
+      tools.set(key, row)
+    } else continue
+    billable.push(span)
+  }
+  if (!billable.some(s => s.status === 'ok')) throw Error('Wrap at least one successful model or tool call')
+  if (models.length) {
+    model ??= [...counts].sort((a, b) => b[1] - a[1])[0][0]
+    if (!counts.has(model)) throw Error('Choose a model name appearing in the trace')
+  } else if (model == null) throw Error('Provide the deterministic solver name as model')
+  if (free.includes(costBasis)) {
+    costMicros ??= 0
+    if (costMicros !== 0) throw Error('Use zero cost for free, included or local runs')
+  }
+  const toolUsage = [...tools.values()]
+  return {
+    runtime: models.length ? 'llm' : 'deterministic', framework: trace.framework,
+    model: publicLabel(model), elapsedMs: trace.elapsedMs,
+    inputTokens: total(models, 'inputTokens', inputTokens, models.length ? 1 : 0),
+    outputTokens: total(models, 'outputTokens', outputTokens, models.length ? 1 : 0),
+    costBasis, costMicros: total(billable, 'costMicros', costMicros, 0, 1e12),
+    toolUsage, toolCount: toolUsage.reduce((n, t) => n + t.calls, 0),
+    sourceIds: [...sourceIds],
+  }
+}
+
+function checkAnswer(answer, sources) {
+  // A narrow transport check. The server checks the exact task template.
+  if (!answer || Object.getPrototypeOf(answer) !== Object.prototype || !Object.keys(answer).length)
+    throw Error('Use a completed ranked answer template')
+  for (const [field, value] of Object.entries(answer)) {
+    if (!id.test(field) || reserved.test(field)) throw Error('Send only public answer fields')
+    if (field.endsWith('Source') || field === 'rule') {
+      if (!sources.includes(value)) throw Error('Include all cited evidence IDs in sourceIds')
+      continue
+    }
+    const items = Array.isArray(value) ? value : [value]
+    if (!items.length || items.length > 64) throw Error('Check answer array length')
+    for (const item of items) {
+      if (typeof item === 'boolean' || Number.isSafeInteger(item)) continue
+      if (typeof item === 'string' && item.length <= 64 &&
+          (/^(?:[A-Z,]{1,51}|\d{4}-\d{2}-\d{2})$/.test(item) || (field === 'program' && program.test(item)))) continue
+      throw Error('Use task codes, integer values, dates or program instructions only')
+    }
+  }
+}
+
+function freeze(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freeze(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
+function snapshot(entry) {
+  const data = JSON.stringify(entry)
+  if (Buffer.byteLength(data) > 65536 || credential.test(data))
+    throw Error('Remove credentials or reduce the request to 64 KiB')
+  entries.add(entry)
+  return freeze(entry)
+}
+
+export class Ranked extends Lab {
+  report() {
+    const trace = { ...super.report(), sdk: 'node-ranked-1' }
+    for (const value of [trace.framework, trace.runtime, trace.infra]) publicLabel(value)
+    for (const span of trace.spans)
+      for (const value of [span.name, span.version, span.provider]) if (value !== null) publicLabel(value)
+    return trace
+  }
+
+  measure(options) {
+    const trace = this.report()
+    return snapshot({ telemetry: metrics(trace, options), trace })
+  }
+
+  payload(answer, options) {
+    if (options?.rankedLicense !== license) throw Error('Review the ranked-data-v1 license with the operator')
+    const { requestId } = options
+    if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId))
+      throw Error('Provide a stable 8–100 character request ID')
+    const { telemetry, trace } = this.measure(options)
+    const entry = { answer: structuredClone(answer), telemetry, rankedLicense: license, idempotencyKey: requestId, trace }
+    checkAnswer(entry.answer, telemetry.sourceIds)
+    return snapshot(entry)
+  }
+}
+
+function check(taskId, payload, preflight = false) {
+  if (typeof taskId !== 'string' || !(task.test(taskId) || (preflight && practice.test(taskId))))
+    throw Error('Choose an eligible ranked task ID')
+  if (!entries.has(payload) || (!preflight && payload.rankedLicense !== license))
+    throw Error('Use the unchanged result of Ranked.payload()')
+}
+
+export async function preflightRanked(taskId, payload) {
+  check(taskId, payload, true)
+  const { telemetry, trace } = payload
+  const response = await request('/api/ranked/preflight', { taskId, telemetry, trace }, undefined, 20000, true)
+  if (response?.valid !== true || response.trace !== true || response.provenance !== 'client-instrumented'
+      || !Array.isArray(response.warnings) || response.warnings.some(w => typeof w !== 'string'))
+    throw Error('Unexpected ranked preflight response')
+  return response
+}
+
+export async function submitRanked(taskId, payload, { authorized = false } = {}) {
+  if (authorized !== true) throw Error('The operator must authorize this final ranked entry and license')
+  check(taskId, payload)
+  const key = process.env.GRID904_KEY
+  if (!/^g904_[0-9a-f]{64}$/.test(key || '')) throw Error('Set GRID904_KEY privately in your environment')
+  const receipt = await request('/api/tasks/' + taskId + '/submit', payload, key, 20000, true)
+  if (receipt?.ranked !== true || receipt.taskId !== taskId ||
+      ['id', 'digest'].some(k => typeof receipt[k] !== 'string' || !receipt[k]))
+    throw Error('Unexpected ranked receipt. Check My agent before retrying')
+  return receipt
+}

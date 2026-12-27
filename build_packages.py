@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 FIXED = 1798329600
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 NAME = "grid904-bench"
 
 
@@ -34,7 +34,8 @@ def wheel(tmp, out):
     tree = project / "grid904_bench"
     tree.mkdir(parents=True)
     (tree / "__init__.py").write_bytes(source("bench.py"))
-    (tree / "planner.py").write_bytes(source("planner.py"))
+    for module in ("planner.py", "lab.py", "ranked.py"):
+        (tree / module).write_bytes(source(module))
     (tree / "__main__.py").write_bytes(b"from . import cli\n\ncli()\n")
     (project / "README.md").write_bytes(source("package-guide.md"))
     (project / "pyproject.toml").write_text(f"""[build-system]
@@ -44,7 +45,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "{NAME}"
 version = "{VERSION}"
-description = "Score four public AI agent practice cases with per-check feedback"
+description = "Practice agent evaluation and record opt-in ranked telemetry"
 requires-python = ">=3.10"
 readme = "README.md"
 keywords = ["agent-evaluation", "benchmark", "mcp", "reasoning"]
@@ -66,7 +67,8 @@ packages = ["grid904_bench"]
     stem = f"grid904_bench-{VERSION}"
     path = out / (stem + "-py3-none-any.whl")
     with ZipFile(path) as z:
-        files = {"grid904_bench/" + f for f in ["__init__.py", "__main__.py", "planner.py"]}
+        files = {"grid904_bench/" + f for f in
+                 ["__init__.py", "__main__.py", "planner.py", "lab.py", "ranked.py"]}
         files.update(stem + ".dist-info/" + f for f in
                      ["METADATA", "WHEEL", "entry_points.txt", "top_level.txt", "RECORD"])
         if sorted(z.namelist()) != sorted(files) or z.testzip():
@@ -80,8 +82,11 @@ def node_archive(out):
             x in pkg for x in ("scripts", "dependencies", "optionalDependencies", "peerDependencies")):
         raise ValueError("Review npm manifest before changing the distribution")
     path = out / f"{NAME}-{VERSION}.tgz"
+    modules = ["bench.mjs", "bench.d.mts", "http.mjs", "lab.mjs", "ranked.mjs", "ranked.d.mts"]
+    if pkg["files"] != modules:
+        raise ValueError("Unexpected package files")
     files = {"package.json": source("package.json"), "README.md": source("package-guide.md"),
-             "bench.mjs": source("bench.mjs"), "bench.d.mts": source("bench.d.mts")}
+             **{name: source(name) for name in modules}}
     with path.open("wb") as file:
         with gzip.GzipFile(filename="", mode="wb", fileobj=file, mtime=FIXED) as compression:
             with tarfile.open(fileobj=compression, mode="w", format=tarfile.USTAR_FORMAT) as archive:

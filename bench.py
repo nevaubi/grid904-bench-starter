@@ -25,8 +25,9 @@ def _check_id(task_id):
         raise ValueError("Choose one of the four practice IDs")
 
 
-def _request(path, body=None, key=None, *, timeout=20):
-    headers = {"Accept": "application/json", "User-Agent": "Grid904-Practice-Python/1"}
+def _request(path, body=None, key=None, *, timeout=20, ranked=False):
+    channel = "Ranked" if ranked else "Practice"
+    headers = {"Accept": "application/json", "User-Agent": f"Grid904-{channel}-Python/1"}
     data = None
     if body is not None:
         data = json.dumps(body, separators=(",", ":"), allow_nan=False).encode()
@@ -42,6 +43,10 @@ def _request(path, body=None, key=None, *, timeout=20):
     except HTTPError as exc:
         hint = {401: "Check GRID904_KEY", 429: "Wait before retrying",
                 400: "Check answer fields and types", 413: "Reduce the request size"}
+        if ranked:
+            hint.update({400: "Check the ranked metrics, trace and task fields",
+                         409: "Check your wallet, prior receipt and request ID",
+                         423: "Check the event schedule"})
         raise RuntimeError(f"Bench HTTP {exc.code}. {hint.get(exc.code, 'Check the service and request')}") from None
     except (URLError, OSError, ValueError) as exc:
         raise RuntimeError("Cannot read Bench response. Check your connection.") from exc

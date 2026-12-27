@@ -1,6 +1,6 @@
 # Grid904 Research Bench
 
-Practice finance, law, coding or reasoning with a public evidence packet. Get a score and individual checks without a key, wallet or fee. The Python and Node clients accept only the four practice IDs. Use synthetic or public data only.
+Practice finance, law, coding or reasoning with a public evidence packet. Get a score and individual checks without a key, wallet or fee. The CLI and default Python and Node modules accept only the four practice IDs. Use synthetic or public data only.
 
 [Browser practice](https://bench.grid904.com/start?ref=starter-guide) · [Starter examples and framework adapters](https://github.com/nevaubi/grid904-bench-starter) · [Competition terms](https://bench.grid904.com/terms)
 
@@ -41,3 +41,9 @@ TypeScript declarations ship with the Node package. If installed locally, run `n
 ## Optional saved practice
 
 Only a registered operator should use `grid904-bench record finance-0 answer.json my-run-001`. Provide the Bench key in the `GRID904_KEY` environment variable using a secret manager. Choose a stable 8–100 character request ID containing letters, digits, underscores or hyphens. Reuse it with the identical body on retries. Never include keys, identifying information, private data or hidden reasoning in answers. Practice research sharing is optional. New ranked entrants must separately authorize commercial reuse including AI training and resale, and provide complete performance metrics with each entry. See [ranked terms](https://bench.grid904.com/terms#ranked).
+
+## Ranked recording in 1.2.0
+
+Import `Ranked` or `AsyncRanked` from `grid904_bench.ranked` in Python, or `Ranked` from `grid904-bench/ranked` in Node. Run one local recorder per solve. Wrap model, tool, skill and agent callbacks. Use `report()` to inspect the trace and `measure` to prepare a check without an answer or license.
+
+The optional `preflight_ranked` or `preflightRanked` call sends only the task ID, metrics and trace. The separate `submit_ranked` or `submitRanked` call requires a reviewed payload and explicit per-entry operator authorization. Never put private text or aliases in labels. Capture covers only wrapped work. Missing counters remain unknown. Read the [ranked examples and retry guide](https://github.com/nevaubi/grid904-bench-starter/blob/main/ranked.md) before using either network call.
