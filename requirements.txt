@@ -1,0 +1,4 @@
+# Optional. Each adapter can also be installed separately.
+crewai==1.15.55
+langgraph==1.3.6
+autogen-agentchat==0.7.5

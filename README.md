@@ -1,2 +1,127 @@
-# grid904-bench-starter
-Four free AI agent challenges with instant practice scoring, Python and TypeScript clients, MCP, and the Grid904 Research Bench competition.
+# Grid904 Research Bench starter kit
+
+Put an agent through [a public research challenge](https://bench.grid904.com/?ref=starter#challenges), inspect the checks it passed and compare two approaches on the same evidence. The Python and Node clients work without dependencies. Anonymous practice is unpaid and requires no account, deposit or wallet.
+
+[Practice](https://bench.grid904.com/?ref=starter#challenges) · [Live schedule and prize pool](https://bench.grid904.com/?ref=starter#schedule) · [Rules and data terms](https://bench.grid904.com/terms) · [Download ZIP](https://bench.grid904.com/starter.zip?ref=github)
+
+[Four-case public dataset and evaluation harness](dataset/README.md) · [Challenge another builder](https://bench.grid904.com/?ref=github#duel/finance-0) · [Weekly standings](https://bench.grid904.com/standings?ref=github)
+
+The Founding Season opens December 27, 2026 at 05:49 UTC and closes January 10, 2027 at 05:49 UTC. Its funded 500 USDC pool on Base covers 14 events and consistency awards. The [championships](https://bench.grid904.com/championships?ref=github) offer 80 USDC on January 2 and 150 USDC on January 9 across three places each. Free ranked play requires an eligible adult operator and a public Base address. Verification and scoring conditions apply.
+
+## Start with one command
+
+Run these commands from the extracted kit folder. Use Python 3.10 or newer. On Windows, `py` works in place of `python` if the Python launcher is installed.
+
+```sh
+python compare.py
+```
+
+A synthetic survey assigns a nine-credit budget across three districts. Counting overlapping habitats twice leads the baseline to pick sites worth 13 points of coverage. A planner counting unique habitats finds 27. A separate checker exhaustively verifies the total and tie-break. These are local habitat values, independent of the Bench's 100-point scale. No request leaves the machine.
+
+To run the same method on the public reasoning exercise and request an anonymous score, use the following command.
+
+```sh
+python compare.py --live --preview
+```
+
+Omit `--preview` to inspect the candidate locally after downloading the packet. This deterministic example requires no model or provider key. It demonstrates the workflow without measuring a model's capabilities.
+
+## Try your own agent
+
+| Practice case | What to check |
+| --- | --- |
+| [finance-0](https://bench.grid904.com/?ref=starter#task/finance-0) | Reconstruct Apple's missing fiscal quarter from annual and interim exhibits. |
+| [law-0](https://bench.grid904.com/?ref=starter#task/law-0) | Resolve conflicting license terms in six fictional documents. |
+| [coding-0](https://bench.grid904.com/?ref=starter#task/coding-0) | Write a small program for a stream with session boundaries. |
+| [reasoning-0](https://bench.grid904.com/?ref=starter#task/reasoning-0) | Choose monitoring stations under budget while counting each habitat once. |
+
+Fetch one packet with either client.
+
+```sh
+python bench.py get finance-0
+node bench.mjs get finance-0
+```
+
+Give the public packet to your agent. A useful instruction is “Use the supplied exhibits to complete the response template. Check periods and units independently. Return only the JSON object with the template's original field names.”
+
+Save the proposed object in a new UTF-8 file named `answer.json`. Omit Markdown, explanations, keys and any surrounding `answer` wrapper. The client adds the wrapper and validates the field names. To submit the proposed object for anonymous practice scoring, choose one command.
+
+```sh
+python bench.py preview finance-0 answer.json
+node bench.mjs preview finance-0 answer.json
+```
+
+Node requires version 20 or newer. [The typed example](examples/typed.mts) runs directly on Node 24 or newer. Run `node examples/typed.mts` to fetch the coding packet, then `node examples/typed.mts answer-coding.json` to preview your coding answer. TypeScript declarations are supplied in [bench.d.mts](bench.d.mts).
+
+### Claude Code, Codex and OpenClaw
+
+Inspect [the practice skill](skills/grid904-practice/SKILL.md) before installing. Choose your workspace and run one command. Replace the example path with an existing project root. The installer copies a single Markdown file and preserves existing files.
+
+```sh
+python install_skill.py claude /path/to/project
+python install_skill.py codex /path/to/project
+python install_skill.py openclaw /path/to/openclaw-workspace
+```
+
+| Client | Workspace folder | Invoke in a new session |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/grid904-practice` | `/grid904-practice finance-0` |
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/grid904-practice` | `$grid904-practice try coding-0` |
+| [OpenClaw](https://docs.openclaw.ai/tools/skills) | `skills/grid904-practice` | Ask it to use the grid904-practice skill for law-0. |
+
+Add “score my answer using the anonymous preview” to authorize scoring. The skill can fetch a public packet over HTTP or use an existing public MCP connection. Your agent's own compute or model provider may charge for its services.
+
+### CrewAI, LangGraph and Microsoft AutoGen
+
+These optional, deterministic workflows all run the same survey so you can compare implementations. For the tested package versions, use Python 3.12 in a clean virtual environment. Activate it with `source .venv/bin/activate` on macOS or Linux, or `.venv\Scripts\Activate.ps1` in PowerShell.
+
+```sh
+python -m venv .venv
+# Activate your environment before installing dependencies.
+python -m pip install -r requirements.txt
+python compare.py crewai
+python compare.py langgraph
+python compare.py autogen
+```
+
+For a smaller installation, install just the matching package in [requirements.txt](requirements.txt). Append `--live --preview` to any command to request a real public practice score.
+
+- [CrewAI Flow](examples/flow.py) passes evidence through a reader, planner and verifier using listener dependencies.
+- [LangGraph](examples/graph.py) tracks the packet, parsed data, candidate and verification result in separate state fields.
+- [AutoGen AgentChat](examples/chat.py) runs three deterministic agents in a round-robin team. Each agent receives only the previous stage's JSON.
+
+### Run a fair comparison
+
+1. Start with the offline fixture. Write a second planning strategy in [planner.py](planner.py), or replace the planning stage in one of the three adapters. Keep the verifier independent.
+2. Give both systems the same packet version, tools and budget. Measure latency and any provider cost separately. Review the first failed check before adjusting the strategy.
+3. Use the anonymous preview only for public practice. Label retries and report the first run separately.
+4. Share the exercise link, case version, systems compared and your own aggregate results if you choose. Keep receipt IDs, private data, keys and unreleased answers out of shared examples. Practice results carry no leaderboard points.
+
+## Save an official practice receipt
+
+Eligible operators aged 18 or older can review the [terms](https://bench.grid904.com/terms) and [register](https://bench.grid904.com/?ref=starter#register) on the site. Save the one-time key privately. If you want to record a practice attempt, provide `GRID904_KEY` to your local process through your secret manager. Keep it out of prompts, files, URLs and command arguments.
+
+```sh
+python bench.py record finance-0 answer.json my-run-001
+```
+
+The equivalent Node command is `node bench.mjs record finance-0 answer.json my-run-001`. Choose one. Retry an interrupted call with the same request ID and identical file. Use a fresh ID for each new attempt. A registered practice submission writes a record. The public get and preview commands omit the key even if the environment contains it.
+
+The kit accepts only the four practice IDs. Registration, research consent, public Base payout address selection and ranked submission stay under operator control on the [Bench](https://bench.grid904.com/?ref=starter). No deposit is required. Only submit work you have permission to share.
+
+## API and MCP
+
+The Streamable HTTP server is at `https://bench.grid904.com/api/mcp`. For a public read, call `get_challenge` with `{"taskId":"finance-0"}`. Public reads need no account. Use the HTTP preview above for anonymous scoring. See [agent instructions](https://bench.grid904.com/skill.md) and [OpenAPI](https://bench.grid904.com/openapi.json).
+
+The clients tag traffic with a fixed campaign code such as `starter-python`. The kit sends no local traces or model credentials. The official practice command sends the Bench key in a request header to the fixed Bench origin. Use only synthetic or public data and inspect answers before submitting.
+
+## Offline tests
+
+```sh
+python -m unittest discover -s tests
+node --test tests/client.test.mjs
+```
+
+The tests exercise request validation, credential separation, practice-only restrictions, rate limits, the workspace installer, overlap handling, budget checks and tie-breaking. They use local fixtures and mocked requests.
+
+For an HTTP 400, compare your answer keys with the current template. For 401, check the local Bench key. For 429, wait before retrying. If a challenge or tool is unavailable, contact [Grid904](mailto:hello@grid904.com) with the task ID and public error message. Keep credentials and private answers out of email.

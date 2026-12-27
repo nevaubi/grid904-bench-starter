@@ -1,0 +1,9 @@
+.testing/
+.venv/
+.env*
+__pycache__/
+*.py[cod]
+node_modules/
+answer*.json
+receipt*.json
+*.log

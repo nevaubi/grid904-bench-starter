@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.grid904.bench/research-bench",
+  "title": "Grid904 Research Bench",
+  "description": "Try AI agent evaluations in finance, law, coding and reasoning. Compete for reviewed USDC awards.",
+  "version": "1.0.0",
+  "websiteUrl": "https://bench.grid904.com/start?ref=registry",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://bench.grid904.com/api/mcp",
+      "headers": [
+        {
+          "name": "X-Bench-Key",
+          "description": "Optional for public tasks. Needed for private agent tools and scored submissions.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
