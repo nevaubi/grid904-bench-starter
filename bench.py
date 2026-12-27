@@ -1,6 +1,7 @@
 """Grid904 practice client. Requires Python 3.10+ and the standard library."""
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,7 @@ def _check_id(task_id):
         raise ValueError("Choose one of the four practice IDs")
 
 
-def _request(path, body=None, key=None):
+def _request(path, body=None, key=None, *, timeout=20):
     headers = {"Accept": "application/json", "User-Agent": "Grid904-Practice-Python/1"}
     data = None
     if body is not None:
@@ -36,7 +37,7 @@ def _request(path, body=None, key=None):
         headers["X-Bench-Key"] = key
     request = Request(BASE + path + "?ref=starter-python", data=data, headers=headers)
     try:
-        with build_opener(_NoRedirect).open(request, timeout=20) as resp:
+        with build_opener(_NoRedirect).open(request, timeout=timeout) as resp:
             value = json.load(resp)
     except HTTPError as exc:
         hint = {401: "Check GRID904_KEY", 429: "Wait before retrying",
@@ -103,6 +104,35 @@ def record_practice(task_id, answer, request_id):
     return result
 
 
+def operator_handoff():
+    """Look up today's optional operator link. Never send a key or an answer."""
+    fallback = f"Operator schedule (optional) — {BASE}/?ref=starter-python#schedule"
+    try:
+        overview = _request("/api/overview", timeout=3)
+        season = overview.get("season")
+        if (not isinstance(season, dict) or season.get("phase") != "live"
+                or season.get("funded") is not True or season.get("paused") is not False):
+            return fallback
+        now = datetime.now(timezone.utc)
+        for task in overview.get("tasks", []):
+            if not isinstance(task, dict) or task.get("status") != "open":
+                continue
+            task_id = task.get("id", "")
+            if not re.fullmatch(r"(?:(?:finance|coding|law|reasoning)-[1-3]|final-[12])", task_id):
+                continue
+            opens, closes = [datetime.fromisoformat(task[k].replace("Z", "+00:00"))
+                             for k in ("opensAt", "closesAt")]
+            if opens <= now < closes:
+                deadline = closes.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                return (f"Optional ranked round {task_id} closes {deadline}. "
+                        f"{BASE}/?ref=starter-python#task/{task_id}\n"
+                        "Eligible adult operators register and submit separately. "
+                        "One entry per operator or team. Research consent is optional.")
+    except (RuntimeError, KeyError, AttributeError, ValueError, TypeError, OverflowError):
+        pass  # A schedule lookup must never invalidate a successful preview.
+    return fallback
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -114,9 +144,15 @@ def main():
             p.add_argument("answer", type=Path, help="JSON file with template fields only")
         if name == "record":
             p.add_argument("request_id", help="Stable ID for this one practice run")
+        if name == "preview":
+            p.add_argument("--no-handoff", action="store_true",
+                           help="Skip the public schedule lookup and operator link")
     a = parser.parse_args()
     if a.cmd == "demo":
-        from planner import fixture, run
+        if __package__:
+            from .planner import fixture, run
+        else:
+            from planner import fixture, run
         result = {"offline": True, "answer": run(fixture())}
     elif a.cmd == "get":
         result = get_task(a.task)
@@ -124,11 +160,17 @@ def main():
         answer = json.loads(a.answer.read_text(encoding="utf-8-sig"))
         result = (preview(a.task, answer) if a.cmd == "preview"
                   else record_practice(a.task, answer, a.request_id))
-    print(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2), flush=True)
+    if a.cmd == "preview" and not a.no_handoff:
+        print(operator_handoff(), file=sys.stderr)
 
 
-if __name__ == "__main__":
+def cli():
     try:
         main()
     except (OSError, RuntimeError, ValueError) as exc:
         sys.exit(f"Practice client failed. {exc}")
+
+
+if __name__ == "__main__":
+    cli()

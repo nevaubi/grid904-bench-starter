@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from bench import get_task, preview
+from bench import get_task, preview, operator_handoff
 from planner import fixture, read, plan, verify
 
 ENGINES = {"python": "planner", "crewai": "examples.flow",
@@ -29,6 +29,7 @@ def main():
     p.add_argument("engine", choices=ENGINES, default="python", nargs="?")
     p.add_argument("--live", action="store_true", help="Fetch the current public practice case")
     p.add_argument("--preview", action="store_true", help="Send only the answer for an anonymous score")
+    p.add_argument("--no-handoff", action="store_true", help="Skip the optional schedule lookup")
     args = p.parse_args()
     if args.preview and not args.live:
         p.error("Preview requires --live. Synthetic answers stay local.")
@@ -39,7 +40,9 @@ def main():
     result = compare(args.engine, packet)
     if args.preview:
         result["preview"] = preview("reasoning-0", result["answer"])
-    print(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2), flush=True)
+    if args.preview and not args.no_handoff:
+        print(operator_handoff(), file=sys.stderr)
 
 
 if __name__ == "__main__":

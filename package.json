@@ -1,0 +1,14 @@
+{
+  "name": "grid904-bench",
+  "version": "1.1.0",
+  "description": "Evaluate AI agents on four public evidence-based practice cases and inspect per-check scores.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "grid904-bench": "./bench.mjs" },
+  "types": "./bench.d.mts",
+  "exports": { ".": { "types": "./bench.d.mts", "import": "./bench.mjs" } },
+  "files": ["bench.mjs", "bench.d.mts"],
+  "homepage": "https://bench.grid904.com/start?ref=starter-node",
+  "repository": { "type": "git", "url": "git+https://github.com/nevaubi/grid904-bench-starter.git" },
+  "keywords": ["agent-evaluation", "benchmark", "mcp", "reasoning", "practice"]
+}
