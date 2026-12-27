@@ -22,12 +22,34 @@ function read(source, field) {
   try { return source?.[field] } catch { return undefined }
 }
 
-function usage(span, response) {
+export function usage(span, response, modelLabel = label, warnings) {
   const model = read(response, 'model')
   if (model != null) {
-    try { span.name = label(model) } catch { /* Keep the original public name. */ }
+    try { span.name = modelLabel(model) } catch { warnings?.add('model_alias_retained') }
   }
   const metrics = read(response, 'usage')
+  // Ranked integrations may expose already-normalized totals. Read only
+  // explicit counters from one representation. Preserve unknowns as null.
+  if (warnings) {
+    if (metrics == null) {
+      const metadata = read(response, 'usage_metadata')
+      if (metadata != null) {
+        span.inputTokens = count(read(metadata, 'input_tokens'))
+        span.outputTokens = count(read(metadata, 'output_tokens'))
+        span.cachedTokens = count(read(read(metadata, 'input_token_details'), 'cache_read'))
+        span.reasoningTokens = count(read(read(metadata, 'output_token_details'), 'reasoning'))
+        return 0
+      }
+    } else if (read(metrics, 'inputTokens') != null || read(metrics, 'outputTokens') != null) {
+      span.inputTokens = count(read(metrics, 'inputTokens'))
+      span.outputTokens = count(read(metrics, 'outputTokens'))
+      span.cachedTokens = count(read(metrics, 'cachedInputTokens') ??
+        read(read(metrics, 'inputTokenDetails'), 'cacheReadTokens'))
+      span.reasoningTokens = count(read(metrics, 'reasoningTokens') ??
+        read(read(metrics, 'outputTokenDetails'), 'reasoningTokens'))
+      return 0
+    }
+  }
   const [input, output] = read(metrics, 'prompt_tokens') != null
     ? ['prompt_tokens', 'completion_tokens'] : ['input_tokens', 'output_tokens']
   span.inputTokens = count(read(metrics, input))
@@ -36,12 +58,17 @@ function usage(span, response) {
   span.cachedTokens = count(read(read(metrics, input + '_details'), 'cached_tokens'))
   const hit = read(metrics, 'cache_read_input_tokens')
   const write = read(metrics, 'cache_creation_input_tokens')
-  if (hit != null || write != null || span.provider.toLowerCase() === 'anthropic') {
+  if (hit != null || write != null || (span.provider.toLowerCase() === 'anthropic' && !(warnings && input === 'prompt_tokens'))) {
     // Anthropic excludes both cache reads and writes from input_tokens.
     span.cachedTokens = count(hit)
     const parts = [span.inputTokens, count(hit), count(write)]
     span.inputTokens = parts.includes(null) ? null : count(parts.reduce((a, b) => a + b))
+    if (span.inputTokens === null && warnings) {
+      warnings.add('anthropic_input_incomplete')
+      return parts.reduce((sum, n) => n === null ? sum : sum + n, 0)
+    }
   }
+  return 0
 }
 
 const active = new AsyncLocalStorage()
@@ -67,8 +94,14 @@ export class Lab {
     return Math.floor(performance.now() - this.#origin)
   }
 
+  get _limit() { return 64 }
+  get _size() { return this.#spans.length }
+  _overflow() { throw new RangeError('A run can contain at most 64 spans') }
+  _capture(span, result) { usage(span, result) }
+
   async #call(kind, provider, name, fn, options = {}) {
     if (typeof fn !== 'function') throw new TypeError('Pass a callback')
+    if (this.#spans.length >= this._limit) return this._overflow(fn)
     const context = active.getStore()
     const parent = context?.lab === this ? context.span : null
     if (parent && parent.status !== null) throw new Error('Parent span already closed')
@@ -79,7 +112,6 @@ export class Lab {
     if (costMicros !== null && (count(costMicros, 1_000_000_000_000) === null || !['model', 'tool'].includes(kind))) {
       throw new RangeError('Invalid cost in microdollars for this span')
     }
-    if (this.#spans.length >= 64) throw new RangeError('A run can contain at most 64 spans')
     const span = {
       id: this.#spans.length + 1, parent: parent?.id ?? null, kind,
       name: label(name), version: label(version), round, attempt,
@@ -90,7 +122,7 @@ export class Lab {
     this.#spans.push(span)
     try {
       const result = await active.run({ lab: this, span }, fn)
-      if (kind === 'model') usage(span, result)
+      if (kind === 'model') this._capture(span, result)
       span.status = 'ok'
       return result
     } finally {

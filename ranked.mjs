@@ -1,8 +1,8 @@
 // Opt-in ranked recording. Only preflightRanked and submitRanked send requests.
-import { Lab, label } from './lab.mjs'
+import { Lab, label, usage } from './lab.mjs'
 import { request, credential } from './http.mjs'
 
-const entries = new WeakSet()
+const entries = new WeakMap()
 const task = /^(?:(?:finance|coding|law|reasoning)-[1-3]|final-[12])$/
 const practice = /^(?:finance|coding|law|reasoning)-0$/
 const license = 'ranked-data-v1'
@@ -11,19 +11,38 @@ const id = /^[a-zA-Z0-9_-]{1,80}$/
 const program = /^[a-z]{1,3} += +[a-z]{2,3}(?: +(?:[a-z]{1,3}|-?\d{1,6})){1,3}$/
 const reserved = /prompt|secret|wallet|token|thought|authorization|password|api.?key|reasoning|trace|header/i
 const privateText = /[a-z0-9_.+-]@[a-z0-9]|\bsk[-_]|\b(?:prompt|completion|response|output|reasoning|rationale|thoughts?|user\s+input|tool\s+arguments?)\s*:|(?:^|\s)(?:[a-z]:)?\/(?:home|users|root)\/|\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/i
+const secret = /(?:^|[^a-z0-9])(?:sk[-_]|hf_|xai-[a-z0-9]{16}|glpat-|[rs]k_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|AIza|bearer\b|secret|api[_-]?key|access[_-]?token|private[_-]?key|password|authorization|mnemonic|cookie|g904_)|eyJ[a-z0-9_-]{8,}\./i
+const placeholder = /^(?:n\/?a|none|null|nil|undefined|unknown|unspecified|not (?:available|provided|applicable)|redacted|tbd|todo|placeholder|test|example|dummy|fake|sample|x+|0+|(?:(?:my|your|test|example|dummy|sample|unknown)[ _-]*)?(?:model|framework|tool)(?:[ _-]*id)?)$/i
+const manual = 'Use complete, independently measured aggregate metrics via the ranked form without a trace.'
 
 function publicLabel(value) {
   label(value)
-  if (privateText.test(value))
+  if (privateText.test(value) || secret.test(value))
     throw Error('Use a public identifier without credentials or addresses')
   return value
 }
 
-function total(spans, key, supplied, low = 0, limit = 1e9) {
+function specific(value) {
+  publicLabel(value)
+  if (placeholder.test(value)) throw Error('Use a specific public software label instead of a placeholder')
+  return value
+}
+
+function modelId(value) {
+  // Provider-controlled metadata is less trusted than the caller's public alias.
+  specific(value)
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._/+:,-]*(?: v?\d[\w.-]*)?$/.test(value))
+    throw Error('Retain the caller’s model alias')
+  return value
+}
+
+function total(spans, key, supplied, low = 0, limit = 1e9, partial = 0) {
   const values = spans.map(s => s[key])
-  const known = values.reduce((sum, n) => n === null ? sum : sum + n, 0)
+  const known = values.reduce((sum, n) => n === null ? sum : sum + n, partial)
   const missing = values.includes(null)
   if (supplied == null) {
+    if (missing && key === 'costMicros')
+      throw Error('Supply full-run costMicros or price each model and tool. Mark a genuinely local tool with local: true')
     if (missing) throw Error('Supply the measured full-run ' + key + ' total or recover missing usage')
     supplied = known
   }
@@ -33,7 +52,7 @@ function total(spans, key, supplied, low = 0, limit = 1e9) {
   return supplied
 }
 
-function metrics(trace, { sourceIds, costBasis, model, inputTokens, outputTokens, costMicros }) {
+function metrics(trace, { sourceIds, costBasis, model, inputTokens, outputTokens, costMicros }, partialInput) {
   if (!Array.isArray(sourceIds) || sourceIds.length > 64 || new Set(sourceIds).size !== sourceIds.length
       || [...sourceIds].some(i => typeof i !== 'string' || !id.test(i)))
     throw Error('Provide distinct evidence IDs in sourceIds or [] if none were used')
@@ -55,6 +74,7 @@ function metrics(trace, { sourceIds, costBasis, model, inputTokens, outputTokens
     billable.push(span)
   }
   if (!billable.some(s => s.status === 'ok')) throw Error('Wrap at least one successful model or tool call')
+  if (tools.size > 64) throw Error('Ranked metrics allow at most 64 distinct tools. Do not drop tool records.')
   if (models.length) {
     model ??= [...counts].sort((a, b) => b[1] - a[1])[0][0]
     if (!counts.has(model)) throw Error('Choose a model name appearing in the trace')
@@ -66,8 +86,8 @@ function metrics(trace, { sourceIds, costBasis, model, inputTokens, outputTokens
   const toolUsage = [...tools.values()]
   return {
     runtime: models.length ? 'llm' : 'deterministic', framework: trace.framework,
-    model: publicLabel(model), elapsedMs: trace.elapsedMs,
-    inputTokens: total(models, 'inputTokens', inputTokens, models.length ? 1 : 0),
+    model: specific(model), elapsedMs: trace.elapsedMs,
+    inputTokens: total(models, 'inputTokens', inputTokens, models.length ? 1 : 0, 1e9, partialInput),
     outputTokens: total(models, 'outputTokens', outputTokens, models.length ? 1 : 0),
     costBasis, costMicros: total(billable, 'costMicros', costMicros, 0, 1e12),
     toolUsage, toolCount: toolUsage.reduce((n, t) => n + t.calls, 0),
@@ -104,26 +124,60 @@ function freeze(value) {
   return value
 }
 
-function snapshot(entry) {
+function snapshot(recorder, entry) {
   const data = JSON.stringify(entry)
-  if (Buffer.byteLength(data) > 65536 || credential.test(data))
-    throw Error('Remove credentials or reduce the request to 64 KiB')
-  entries.add(entry)
+  if (Buffer.byteLength(data) > 65536) throw Error('Ranked request exceeds 64 KiB. ' + manual)
+  if (credential.test(data) || secret.test(data)) throw Error('Remove credentials before creating the request')
+  entries.set(entry, recorder)
   return freeze(entry)
 }
 
 export class Ranked extends Lab {
+  #issues = new Set()
+  #partialInput = 0
+  #frozen
+
+  get warnings() { return [...this.#issues].sort() }
+  get _limit() { return 128 }
+  _overflow(fn) {
+    // Let the user's workflow finish. Never export a partial trace.
+    this.#issues.add('span_limit_exceeded')
+    return fn()
+  }
+  _capture(span, result) {
+    this.#partialInput += usage(span, result, modelId, this.#issues)
+    if (span.inputTokens === null || span.outputTokens === null) this.#issues.add('missing_usage')
+  }
+  async tool(name, fn, { local = false, ...options } = {}) {
+    if (typeof local !== 'boolean' || (local && options.costMicros != null && options.costMicros !== 0))
+      throw Error('Use local: true only for a zero-cost tool')
+    if (local) options.costMicros = 0
+    return super.tool(name, fn, options)
+  }
+  _complete(size) {
+    if (this.#issues.has('span_limit_exceeded'))
+      throw Error('Ranked trace exceeded 128 spans. ' + manual)
+    if (size !== this._size) throw Error('More work was recorded. Prepare and review a fresh snapshot')
+  }
+
   report() {
+    this._complete(this._size)
     const trace = { ...super.report(), sdk: 'node-ranked-1' }
-    for (const value of [trace.framework, trace.runtime, trace.infra]) publicLabel(value)
-    for (const span of trace.spans)
-      for (const value of [span.name, span.version, span.provider]) if (value !== null) publicLabel(value)
+    if (this.#frozen?.size === this._size) trace.elapsedMs = this.#frozen.elapsedMs
+    specific(trace.framework)
+    for (const value of [trace.runtime, trace.infra]) publicLabel(value)
+    for (const span of trace.spans) {
+      if (['model', 'tool'].includes(span.kind)) specific(span.name)
+      else publicLabel(span.name)
+      for (const value of [span.version, span.provider]) if (value !== null) publicLabel(value)
+    }
     return trace
   }
 
   measure(options) {
     const trace = this.report()
-    return snapshot({ telemetry: metrics(trace, options), trace })
+    this.#frozen = { size: this._size, elapsedMs: trace.elapsedMs }
+    return snapshot(this, { telemetry: metrics(trace, options, this.#partialInput), trace })
   }
 
   payload(answer, options) {
@@ -134,7 +188,7 @@ export class Ranked extends Lab {
     const { telemetry, trace } = this.measure(options)
     const entry = { answer: structuredClone(answer), telemetry, rankedLicense: license, idempotencyKey: requestId, trace }
     checkAnswer(entry.answer, telemetry.sourceIds)
-    return snapshot(entry)
+    return snapshot(this, entry)
   }
 }
 
@@ -143,6 +197,7 @@ function check(taskId, payload, preflight = false) {
     throw Error('Choose an eligible ranked task ID')
   if (!entries.has(payload) || (!preflight && payload.rankedLicense !== license))
     throw Error('Use the unchanged result of Ranked.payload()')
+  entries.get(payload)._complete(payload.trace.spans.length)
 }
 
 export async function preflightRanked(taskId, payload) {

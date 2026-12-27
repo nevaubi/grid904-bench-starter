@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 FIXED = 1798329600
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 NAME = "grid904-bench"
 
 

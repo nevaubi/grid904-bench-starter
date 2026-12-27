@@ -39,33 +39,73 @@ def _read(source, field):
         return None
 
 
-def _usage(span, response):
+def _usage(span, response, *, model_label=_label, warnings=None):
     model = _read(response, "model")
     if model is not None:
         try:
-            span["name"] = _label(model)
+            span["name"] = model_label(model)
         except ValueError:
-            pass  # Keep the original public name if the returned label is unsafe.
+            if warnings is not None:
+                warnings.add("model_alias_retained")
     usage = _read(response, "usage")
+    # Ranked integrations may expose already-normalized totals. Never combine
+    # different objects or add cached reads to an inclusive count twice.
+    if warnings is not None:
+        if usage is None:
+            metadata = _read(response, "usage_metadata")
+            if metadata is not None:
+                span.update(
+                    inputTokens=_count(_read(metadata, "input_tokens")),
+                    outputTokens=_count(_read(metadata, "output_tokens")),
+                    cachedTokens=_count(_read(_read(metadata, "input_token_details"), "cache_read")),
+                    reasoningTokens=_count(_read(_read(metadata, "output_token_details"), "reasoning")),
+                )
+                return 0
+        elif _read(usage, "inputTokens") is not None or _read(usage, "outputTokens") is not None:
+            cached = _read(usage, "cachedInputTokens")
+            reasoning = _read(usage, "reasoningTokens")
+            span.update(
+                inputTokens=_count(_read(usage, "inputTokens")),
+                outputTokens=_count(_read(usage, "outputTokens")),
+                cachedTokens=_count(cached if cached is not None else
+                                    _read(_read(usage, "inputTokenDetails"), "cacheReadTokens")),
+                reasoningTokens=_count(reasoning if reasoning is not None else
+                                       _read(_read(usage, "outputTokenDetails"), "reasoningTokens")),
+            )
+            return 0
     chat = _read(usage, "prompt_tokens") is not None
     inp, out = ("prompt_tokens", "completion_tokens") if chat else ("input_tokens", "output_tokens")
     total = _count(_read(usage, inp))
     cached = _count(_read(_read(usage, inp + "_details"), "cached_tokens"))
     read = _read(usage, "cache_read_input_tokens")
     write = _read(usage, "cache_creation_input_tokens")
-    if read is not None or write is not None or span["provider"].lower() == "anthropic":
+    minimum = 0
+    if read is not None or write is not None or (span["provider"].lower() == "anthropic"
+                                                and not (warnings is not None and chat)):
         # Anthropic excludes both cache reads and writes from input_tokens.
         cached = _count(read)
         parts = (total, _count(read), _count(write))
         total = _count(sum(parts)) if None not in parts else None
+        if total is None and warnings is not None:
+            warnings.add("anthropic_input_incomplete")
+            minimum = sum(n for n in parts if n is not None)
     span.update(
         inputTokens=total, cachedTokens=cached, outputTokens=_count(_read(usage, out)),
         reasoningTokens=_count(_read(_read(usage, out + "_details"), "reasoning_tokens")),
     )
+    return minimum
 
 
 class Lab:
     """Wrap completed, synchronous calls. Create a fresh Lab after claiming each task."""
+
+    _span_limit = 64
+
+    def _overflow(self):
+        raise ValueError("A run can contain at most 64 spans")
+
+    def _capture(self, span, result):
+        _usage(span, result)
 
     def __init__(self, framework, infra=None):
         self._framework = _label(framework)
@@ -82,6 +122,10 @@ class Lab:
 
     @contextmanager
     def _span(self, kind, provider, name, *, version="unspecified", round=None, attempt=1, cost_micros=None):
+        if len(self._spans) >= self._span_limit:
+            self._overflow()
+            yield None
+            return
         parent = self._parent.get()
         if parent is not None and parent["status"] is not None:
             raise RuntimeError("Parent span already closed")
@@ -92,8 +136,6 @@ class Lab:
         if cost_micros is not None and (kind not in ("model", "tool")
                                         or _count(cost_micros, 1_000_000_000_000) is None):
             raise ValueError("Invalid cost in microdollars")
-        if len(self._spans) >= 64:
-            raise ValueError("A run can contain at most 64 spans")
         span = {
             "id": len(self._spans) + 1, "parent": parent["id"] if parent else None,
             "kind": kind, "name": _label(name), "version": _label(version),
@@ -123,8 +165,8 @@ class Lab:
                 if iscoroutine(result):
                     result.close()
                 raise TypeError("Python Lab requires a synchronous callback")
-            if kind == "model":
-                _usage(span, result)
+            if kind == "model" and span is not None:
+                self._capture(span, result)
             return result
 
     def model(self, provider, name, fn, **options):

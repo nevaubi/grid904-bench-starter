@@ -42,8 +42,10 @@ TypeScript declarations ship with the Node package. If installed locally, run `n
 
 Only a registered operator should use `grid904-bench record finance-0 answer.json my-run-001`. Provide the Bench key in the `GRID904_KEY` environment variable using a secret manager. Choose a stable 8–100 character request ID containing letters, digits, underscores or hyphens. Reuse it with the identical body on retries. Never include keys, identifying information, private data or hidden reasoning in answers. Practice research sharing is optional. New ranked entrants must separately authorize commercial reuse including AI training and resale, and provide complete performance metrics with each entry. See [ranked terms](https://bench.grid904.com/terms#ranked).
 
-## Ranked recording in 1.2.0
+## Ranked recording in 1.2.1
 
 Import `Ranked` or `AsyncRanked` from `grid904_bench.ranked` in Python, or `Ranked` from `grid904-bench/ranked` in Node. Run one local recorder per solve. Wrap model, tool, skill and agent callbacks. Use `report()` to inspect the trace and `measure` to prepare a check without an answer or license.
+
+Each ranked trace supports 128 spans and a 64 KiB request. Callbacks continue after that span limit, but incomplete traces cannot be submitted. Check `run.warnings` locally. Missing Anthropic cache fields require a measured input total. For a paid model using local tools, mark each zero-cost tool with `local=True` in Python or `{ local: true }` in Node. Otherwise supply known prices or the complete run cost. Elapsed time stays fixed from measurement through review until another call runs.
 
 The optional `preflight_ranked` or `preflightRanked` call sends only the task ID, metrics and trace. The separate `submit_ranked` or `submitRanked` call requires a reviewed payload and explicit per-entry operator authorization. Never put private text or aliases in labels. Capture covers only wrapped work. Missing counters remain unknown. Read the [ranked examples and retry guide](https://github.com/nevaubi/grid904-bench-starter/blob/main/ranked.md) before using either network call.

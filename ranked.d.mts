@@ -4,6 +4,7 @@ export type RankedID = `${'finance' | 'coding' | 'law' | 'reasoning'}-${1 | 2 | 
 export type CostBasis = 'local' | 'included' | 'free' | 'metered' | 'estimated';
 export interface SpanOptions { version?: string; round?: number; attempt?: number }
 export interface CallOptions extends SpanOptions { costMicros?: number | null }
+export interface ToolOptions extends CallOptions { local?: boolean }
 export interface Span {
   id: number; parent: number | null; status: 'ok' | 'error'; name: string;
   kind: 'agent' | 'skill' | 'tool' | 'model'; provider: string | null;
@@ -35,11 +36,12 @@ export type RankedPayload = ReadonlyData<{
 }>;
 export type RankedMeasurement = Pick<RankedPayload, 'telemetry' | 'trace'>;
 export class Ranked {
+  readonly warnings: readonly string[];
   constructor(framework: string, infra?: string);
   agent<T>(name: string, callback: () => T, options?: SpanOptions): Promise<Awaited<T>>;
   skill<T>(name: string, callback: () => T, options?: SpanOptions): Promise<Awaited<T>>;
   model<T>(provider: string, name: string, callback: () => T, options?: CallOptions): Promise<Awaited<T>>;
-  tool<T>(name: string, callback: () => T, options?: CallOptions): Promise<Awaited<T>>;
+  tool<T>(name: string, callback: () => T, options?: ToolOptions): Promise<Awaited<T>>;
   report(): RankedTrace;
   measure(options: MeasureOptions): RankedMeasurement;
   payload(answer: Answer, options: RankedOptions): RankedPayload;

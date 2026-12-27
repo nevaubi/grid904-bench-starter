@@ -151,3 +151,97 @@ test('unexpected responses and rate limits never trigger an automatic retry', as
   await assert.rejects(submitRanked(task, body, auth), /429/)
   assert.equal(req.mock.callCount(), 3)
 })
+
+test('128 spans fit, later calls still execute and block incomplete exports', async t => {
+  const req = t.mock.method(globalThis, 'fetch', async () => { throw Error('unreachable') })
+  const run = new Ranked('runner 2')
+  for (let i = 0; i < 128; i++) await run.tool('lookup', () => i, { local:true })
+  const body = run.payload(answer, { ...opts, model:'enumerator 1' })
+  assert.equal(body.telemetry.toolCount, 128)
+  assert.equal(body.trace.spans.at(-1).id, 128)
+  assert.deepEqual(await run.model('first', 'alpha', async () => model()), model())
+  await assert.rejects(run.tool('lookup', fail), /omit exception/)
+  assert.deepEqual(run.warnings, ['span_limit_exceeded'])
+  assert.throws(() => run.report(), /128 spans.*aggregate/)
+  assert.throws(() => run.payload(answer, opts), /128 spans/)
+  await assert.rejects(preflightRanked(task, body), /128 spans/)
+  await assert.rejects(submitRanked(task, body, auth), /128 spans/)
+  assert.equal(req.mock.callCount(), 0)
+})
+
+test('large bodies and too many distinct tools never get silently shortened', async () => {
+  const run = new Ranked('runner 2')
+  for (let i = 0; i < 128; i++) {
+    await run.model('p'.repeat(80), 'm'.repeat(80), () => ({ usage:{ input_tokens:1, output_tokens:1 } }),
+      { version:'v'.repeat(80) })
+  }
+  const sourceIds = Array.from({ length:64 }, (_, i) => 'source' + i + 's'.repeat(70))
+  assert.throws(() => run.payload(answer, { ...opts, sourceIds }), /64 KiB/)
+  const other = new Ranked('runner 2')
+  for (let i = 0; i < 65; i++) await other.tool('lookup-' + i, () => 1)
+  assert.throws(() => other.payload(answer, { ...opts, model:'enumerator 1' }), /64 distinct/)
+})
+
+test('elapsed time freezes across review until new work invalidates the prior snapshot', async t => {
+  const req = t.mock.method(globalThis, 'fetch', async () => { throw Error('unreachable') })
+  const run = new Ranked('runner 2')
+  await run.model('first', 'alpha', model)
+  const brief = run.measure(opts)
+  await new Promise(resolve => setTimeout(resolve, 15))
+  const body = run.payload(answer, opts)
+  assert.deepEqual(body.trace, brief.trace)
+  assert.deepEqual(body.telemetry, brief.telemetry)
+  await run.tool('lookup', () => 42)
+  assert.ok(run.payload(answer, opts).telemetry.elapsedMs > body.telemetry.elapsedMs)
+  await assert.rejects(preflightRanked(task, body), /More work/)
+  assert.equal(req.mock.callCount(), 0)
+})
+
+test('partial Anthropic cache counts retain null and enforce known lower bounds', async () => {
+  for (const raw of [{}, { cache_read_input_tokens:3 }, { cache_creation_input_tokens:4 }]) {
+    const run = new Ranked('runner 2')
+    await run.model('anthropic', 'alpha', () => ({ usage:{ input_tokens:9, output_tokens:4, ...raw } }))
+    await run.model('first', 'alpha', model)
+    assert.ok(run.warnings.includes('anthropic_input_incomplete'))
+    assert.throws(() => run.payload(answer, opts), /inputTokens/)
+    const inputTokens = 17 + (Object.values(raw)[0] ?? 0)
+    assert.throws(() => run.payload(answer, { ...opts, inputTokens }), /inputTokens/)
+    const body = run.payload(answer, { ...opts, inputTokens:35 })
+    assert.equal(body.telemetry.inputTokens, 35)
+    assert.equal(body.trace.spans[0].inputTokens, null)
+    assert.equal(body.trace.warnings, undefined)
+  }
+})
+
+test('inclusive usage, known local tool cost and unpriced tool overrides', async () => {
+  const run = new Ranked('runner 2')
+  await run.model('anthropic', 'alpha', () => ({ usage:{ inputTokens:12, outputTokens:5,
+    inputTokenDetails:{ cacheReadTokens:7 }, outputTokenDetails:{ reasoningTokens:3 } } }), { costMicros:30 })
+  await run.model('anthropic', 'alpha', () => ({ usage_metadata:{ input_tokens:16, output_tokens:8,
+    input_token_details:{ cache_read:2 }, output_token_details:{ reasoning:4 } } }), { costMicros:4 })
+  await run.tool('normalize', () => 2, { local:true })
+  const options = { ...opts, costBasis:'metered' }
+  const first = run.payload(answer, options)
+  const { inputTokens, outputTokens, costMicros } = first.telemetry
+  assert.deepEqual([inputTokens, outputTokens, costMicros], [28, 13, 34])
+  assert.deepEqual(first.trace.spans.slice(0, 2).map(s => [s.cachedTokens, s.reasoningTokens]), [[7, 3], [2, 4]])
+  await assert.rejects(run.tool('bad', () => 1, { local:true, costMicros:1 }))
+  await run.tool('remote', () => 9)
+  assert.throws(() => run.payload(answer, options), /local: true/)
+  const second = run.payload(answer, { ...options, costMicros:42 })
+  assert.equal(second.trace.spans.at(-1).costMicros, null)
+  assert.equal(second.telemetry.costMicros, 42)
+})
+
+test('untrusted provider labels retain alias and sensitive input labels fail', async () => {
+  const run = new Ranked('runner 2')
+  for (const unsafe of ['my-model', 'unknown', 'prompt: omitted', '/home/operator', 'hf_' + 'z'.repeat(20),
+    'xai-' + 'a'.repeat(20), 'private account details', 'sk-abc']) {
+    await run.model('first', 'alpha', () => ({ ...model(), model:unsafe }))
+  }
+  assert.deepEqual(run.report().spans.map(s => s.name), Array(8).fill('alpha'))
+  assert.ok(run.warnings.includes('model_alias_retained'))
+  for (const framework of ['your framework', 'unknown', 'hf_' + 'z'.repeat(20)])
+    assert.throws(() => new Ranked(framework).report())
+  assert.throws(() => run.payload(answer, { ...opts, requestId:'ghp_' + 'b'.repeat(20) }))
+})
