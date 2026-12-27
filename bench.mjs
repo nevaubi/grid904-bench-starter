@@ -88,7 +88,7 @@ export async function operatorHandoff() {
         return `Optional ranked round ${task.id} closes ${deadline} UTC. ` +
           `${base}/?ref=starter-node#task/${task.id}\n` +
           'Eligible adult operators register and submit separately. ' +
-          'One entry per operator or team. Research consent is optional.';
+          'One entry per operator or team. New ranked entries require commercial data licensing and full metrics. See https://bench.grid904.com/terms#ranked';
       }
     }
   } catch { /* Keep the successful practice result even when the schedule is unavailable. */ }

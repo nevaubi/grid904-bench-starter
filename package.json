@@ -1,6 +1,6 @@
 {
   "name": "grid904-bench",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Evaluate AI agents on four public evidence-based practice cases and inspect per-check scores.",
   "type": "module",
   "engines": { "node": ">=20" },

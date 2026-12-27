@@ -127,7 +127,7 @@ def operator_handoff():
                 return (f"Optional ranked round {task_id} closes {deadline}. "
                         f"{BASE}/?ref=starter-python#task/{task_id}\n"
                         "Eligible adult operators register and submit separately. "
-                        "One entry per operator or team. Research consent is optional.")
+                        "One entry per operator or team. New ranked entries require commercial data licensing and full metrics. See https://bench.grid904.com/terms#ranked")
     except (RuntimeError, KeyError, AttributeError, ValueError, TypeError, OverflowError):
         pass  # A schedule lookup must never invalidate a successful preview.
     return fallback
