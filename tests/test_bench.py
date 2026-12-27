@@ -110,3 +110,48 @@ class Planning(TestCase):
     def test_closed_or_ranked(self):
         with self.assertRaises(ValueError):
             planner.read({**planner.fixture(), "id": "reasoning-1"})
+
+
+class Handoff(TestCase):
+    def test_operator_link(self):
+        from datetime import datetime, timezone
+        task = dict(id="finance-1", status="open", opensAt="2026-12-27T05:49:00Z",
+                    closesAt="2026-12-28T05:49:00Z")
+        state = dict(season=dict(phase="live", funded=True, paused=False), tasks=[task])
+        with patch("bench.datetime", wraps=datetime) as date, patch("bench._request", return_value=state) as fetch:
+            date.now.return_value = datetime(2026, 12, 27, 14, tzinfo=timezone.utc)
+            link = bench.operator_handoff()
+            self.assertIn("2026-12-28 05:49 UTC", link)
+            self.assertIn("https://bench.grid904.com/?ref=starter-python#task/finance-1", link)
+            self.assertIn("Research consent is optional.", link)
+            fetch.assert_called_once_with("/api/overview", timeout=3)
+            state["season"]["paused"] = True
+            self.assertTrue(bench.operator_handoff().endswith("#schedule"))
+            state["season"]["paused"] = False
+            for entry in [dict(id="finance-0"), dict(id="law-1?private"), dict(status="locked"),
+                          dict(closesAt="2026-12-27T14:00:00Z"), dict(opensAt="2026-12-27T15:00:00Z")]:
+                state["tasks"] = [{**task, **entry}]
+                self.assertTrue(bench.operator_handoff().endswith("#schedule"))
+
+    def test_fallback(self):
+        with patch("bench._request", side_effect=RuntimeError("offline")):
+            self.assertTrue(bench.operator_handoff().endswith("?ref=starter-python#schedule"))
+
+    def test_preview_keeps_cli_json(self):
+        from io import StringIO
+        from contextlib import redirect_stdout, redirect_stderr
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "answer.json"
+            path.write_text('{"program":[]}', encoding="utf8")
+            for flags in [[], ["--no-handoff"]]:
+                stdout, stderr = StringIO(), StringIO()
+                with (patch("sys.argv", ["bench", "preview", "coding-0", str(path)] + flags),
+                      patch("bench.preview", return_value={"score": 1}),
+                      patch("bench.operator_handoff", return_value="test link") as handoff,
+                      redirect_stdout(stdout), redirect_stderr(stderr)):
+                    bench.main()
+                self.assertEqual(json.loads(stdout.getvalue()), {"score": 1})
+                self.assertEqual(stderr.getvalue().strip(), "" if flags else "test link")
+                self.assertEqual(handoff.call_count, 0 if flags else 1)

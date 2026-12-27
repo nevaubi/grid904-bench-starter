@@ -76,3 +76,36 @@ test('missing key or invalid request ID does not record', async t => {
   await assert.rejects(recordPractice(taskId, answer, 'repeat-123'), /GRID904_KEY/);
   assert.equal(req.mock.callCount(), 0);
 });
+
+import { operatorHandoff } from '../bench.mjs';
+
+test('operator handoff uses fixed attribution and a current deadline, never credentials', async t => {
+  const task = {id:'finance-1', status:'open', opensAt:'2026-12-27T05:49:00Z', closesAt:'2026-12-28T05:49:00Z'};
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-27T14:00:00Z'));
+  const state = {season:{phase:'live', funded:true, paused:false}, tasks:[task]};
+  const req = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url, base + 'overview?ref=starter-node');
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.body, undefined);
+    assert.equal(opts.headers['X-Bench-Key'], undefined);
+    return json(state);
+  });
+  const output = await operatorHandoff();
+  assert.match(output,/2026-12-28 05:49 UTC/);
+  assert.ok(output.includes('https://bench.grid904.com/?ref=starter-node#task/finance-1'));
+  assert.ok(output.includes('Research consent is optional.'));
+  assert.equal(req.mock.callCount(), 1);
+  state.season.paused = true;
+  assert.match(await operatorHandoff(),/#schedule$/);
+  state.season.paused = false;
+  for (const entry of [{...task,id:'finance-0'}, {...task,id:'law-1?private'}, {...task,status:'locked'},
+      {...task,closesAt:'2026-12-27T14:00:00Z'}, {...task,opensAt:'2026-12-27T15:00:00Z'}]) {
+    state.tasks = [entry];
+    assert.match(await operatorHandoff(),/#schedule$/);
+  }
+});
+
+test('schedule outage falls back to a public link', async t => {
+  t.mock.method(globalThis, 'fetch', async () => {throw Error('offline');});
+  assert.ok((await operatorHandoff()).endsWith('?ref=starter-node#schedule'));
+});
