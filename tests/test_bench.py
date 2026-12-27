@@ -123,7 +123,7 @@ class Handoff(TestCase):
             link = bench.operator_handoff()
             self.assertIn("2026-12-28 05:49 UTC", link)
             self.assertIn("https://bench.grid904.com/?ref=starter-python#task/finance-1", link)
-            self.assertIn("Research consent is optional.", link)
+            self.assertIn("New ranked entries require commercial data licensing and full metrics. See https://bench.grid904.com/terms#ranked", link)
             fetch.assert_called_once_with("/api/overview", timeout=3)
             state["season"]["paused"] = True
             self.assertTrue(bench.operator_handoff().endswith("#schedule"))

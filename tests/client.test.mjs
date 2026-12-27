@@ -93,7 +93,7 @@ test('operator handoff uses fixed attribution and a current deadline, never cred
   const output = await operatorHandoff();
   assert.match(output,/2026-12-28 05:49 UTC/);
   assert.ok(output.includes('https://bench.grid904.com/?ref=starter-node#task/finance-1'));
-  assert.ok(output.includes('Research consent is optional.'));
+  assert.ok(output.includes('New ranked entries require commercial data licensing and full metrics. See https://bench.grid904.com/terms#ranked'));
   assert.equal(req.mock.callCount(), 1);
   state.season.paused = true;
   assert.match(await operatorHandoff(),/#schedule$/);
