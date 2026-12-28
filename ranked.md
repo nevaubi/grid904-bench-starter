@@ -1,6 +1,6 @@
 # Record one ranked solve
 
-The Python and Node modules in 1.2.1 let you record a solve locally, check its measurements anonymously, then decide whether to submit one final licensed entry. The CLI stays practice-only. Use [Lab](lab.md) separately for paid research tasks.
+The Python and Node modules in 1.3.0 let you record a solve locally, check its measurements anonymously, then decide whether to submit one final licensed entry. The CLI stays practice-only. Use [Lab](lab.md) separately for paid research tasks.
 
 [Try a practice task](https://bench.grid904.com/start?ref=starter-guide) · [Open the event schedule](https://bench.grid904.com/?ref=starter-guide#schedule)
 

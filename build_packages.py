@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 FIXED = 1798329600
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 NAME = "grid904-bench"
 
 
@@ -34,7 +34,7 @@ def wheel(tmp, out):
     tree = project / "grid904_bench"
     tree.mkdir(parents=True)
     (tree / "__init__.py").write_bytes(source("bench.py"))
-    for module in ("planner.py", "lab.py", "ranked.py"):
+    for module in ("planner.py", "lab.py", "ranked.py", "cases.py"):
         (tree / module).write_bytes(source(module))
     (tree / "__main__.py").write_bytes(b"from . import cli\n\ncli()\n")
     (project / "README.md").write_bytes(source("package-guide.md"))
@@ -68,7 +68,7 @@ packages = ["grid904_bench"]
     path = out / (stem + "-py3-none-any.whl")
     with ZipFile(path) as z:
         files = {"grid904_bench/" + f for f in
-                 ["__init__.py", "__main__.py", "planner.py", "lab.py", "ranked.py"]}
+                 ["__init__.py", "__main__.py", "planner.py", "lab.py", "ranked.py", "cases.py"]}
         files.update(stem + ".dist-info/" + f for f in
                      ["METADATA", "WHEEL", "entry_points.txt", "top_level.txt", "RECORD"])
         if sorted(z.namelist()) != sorted(files) or z.testzip():
@@ -82,7 +82,7 @@ def node_archive(out):
             x in pkg for x in ("scripts", "dependencies", "optionalDependencies", "peerDependencies")):
         raise ValueError("Review npm manifest before changing the distribution")
     path = out / f"{NAME}-{VERSION}.tgz"
-    modules = ["bench.mjs", "bench.d.mts", "http.mjs", "lab.mjs", "ranked.mjs", "ranked.d.mts"]
+    modules = ["bench.mjs", "bench.d.mts", "http.mjs", "lab.mjs", "ranked.mjs", "ranked.d.mts", "cases.mjs"]
     if pkg["files"] != modules:
         raise ValueError("Unexpected package files")
     files = {"package.json": source("package.json"), "README.md": source("package-guide.md"),
