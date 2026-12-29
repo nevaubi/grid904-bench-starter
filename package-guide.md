@@ -48,7 +48,9 @@ TypeScript declarations ship with the Node package. If installed locally, run `n
 
 Only a registered operator should use `grid904-bench record finance-0 answer.json my-run-001`. Provide the Bench key in the `GRID904_KEY` environment variable using a secret manager. Choose a stable 8–100 character request ID containing letters, digits, underscores or hyphens. Reuse it with the identical body on retries. Never include keys, identifying information, private data or hidden reasoning in answers. Practice research sharing is optional. New ranked entrants must separately authorize commercial reuse including AI training and resale, and provide complete performance metrics with each entry. See [ranked terms](https://bench.grid904.com/terms#ranked).
 
-## Ranked recording in 1.3.0
+## Ranked recording in 1.4.0
+
+Pass model and tool callbacks once to `Ranked.capture` for automatic timing and usage capture. See the [recording examples](https://bench.grid904.com/ranked-telemetry.md?ref=starter).
 
 Import `Ranked` or `AsyncRanked` from `grid904_bench.ranked` in Python, or `Ranked` from `grid904-bench/ranked` in Node. Run one local recorder per solve. Wrap model, tool, skill and agent callbacks. Use `report()` to inspect the trace and `measure` to prepare a check without an answer or license.
 

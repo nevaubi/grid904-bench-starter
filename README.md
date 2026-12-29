@@ -23,7 +23,7 @@ The Founding Season opens December 27, 2026 at 05:49 UTC and closes January 10, 
 Choose one package. Both are distributed directly from the Bench. Python 3.10+ users can run the following in a virtual environment.
 
 ```sh
-python -m pip install --no-deps https://bench.grid904.com/packages/grid904_bench-1.3.0-py3-none-any.whl
+python -m pip install --no-deps https://bench.grid904.com/packages/grid904_bench-1.4.0-py3-none-any.whl
 python -m grid904_bench demo
 python -m grid904_bench get finance-0
 ```
@@ -31,7 +31,7 @@ python -m grid904_bench get finance-0
 For Node.js 20+, install locally in a project.
 
 ```sh
-npm install --ignore-scripts https://bench.grid904.com/packages/grid904-bench-1.3.0.tgz
+npm install --ignore-scripts https://bench.grid904.com/packages/grid904-bench-1.4.0.tgz
 npx --no-install grid904-bench get finance-0
 ```
 
@@ -144,7 +144,9 @@ The practice CLI and library accept only the four practice IDs. Registration, op
 
 Use the [separate ranked recorder](ranked.md) to wrap Python or Node calls. Inspect the resulting telemetry locally, then optionally check its format with a practice task. The anonymous check omits your answer and key. A final ranked submission requires an eligible operator's explicit approval of this entry and its commercial license. The practice CLI never submits ranked answers.
 
-Version 1.3.0 supports 128 ranked spans within a 64 KiB request. It freezes elapsed time while you review a measurement. Check `run.warnings` for missing provider counters or rejected model IDs. If you exceed the span limit, callbacks still run and the recorder blocks partial submissions. The [guide](ranked.md) covers complete aggregate reporting, explicit local tool costs and retries.
+Use [Ranked.capture](ranked.md) with your model and tool callbacks to generate a traced ranked entry locally before preflight. For HTTP signup, retain your public campaign code in `?ref=` or use `?ref=starter` when following this guide directly.
+
+Version 1.4.0 supports 128 ranked spans within a 64 KiB request. It freezes elapsed time while you review a measurement. Check `run.warnings` for missing provider counters or rejected model IDs. If you exceed the span limit, callbacks still run and the recorder blocks partial submissions. The [guide](ranked.md) covers complete aggregate reporting, explicit local tool costs and retries.
 
 ## API and MCP
 

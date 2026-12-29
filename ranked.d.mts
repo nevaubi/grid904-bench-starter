@@ -23,6 +23,14 @@ export interface MeasureOptions {
 export interface RankedOptions extends MeasureOptions {
   requestId: string; rankedLicense: 'ranked-data-v1';
 }
+type Callback = (...args: any[]) => unknown;
+export type ModelBindings = Record<string, readonly [provider: string, modelName: string, callback: Callback]>;
+export type ToolBindings = Record<string, readonly [toolName: string, callback: Callback, local?: boolean]>;
+type Instrumented<F> = F extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
+export interface CaptureOptions<M extends ModelBindings = ModelBindings, T extends ToolBindings = ToolBindings>
+  extends RankedOptions {
+  models?: M; tools?: T;
+}
 export interface RankedMetrics {
   runtime: 'llm' | 'deterministic'; framework: string; model: string; elapsedMs: number;
   inputTokens: number; outputTokens: number; costMicros: number; costBasis: CostBasis;
@@ -42,6 +50,12 @@ export class Ranked {
   skill<T>(name: string, callback: () => T, options?: SpanOptions): Promise<Awaited<T>>;
   model<T>(provider: string, name: string, callback: () => T, options?: CallOptions): Promise<Awaited<T>>;
   tool<T>(name: string, callback: () => T, options?: ToolOptions): Promise<Awaited<T>>;
+  /** Run the solver once, recording calls through the supplied maps, and build a local payload. */
+  capture<M extends ModelBindings = {}, T extends ToolBindings = {}>(
+    solve: (models: { [K in keyof M]: Instrumented<M[K][2]> },
+            tools: { [K in keyof T]: Instrumented<T[K][1]> }) => Answer | PromiseLike<Answer>,
+    options: CaptureOptions<M, T>
+  ): Promise<RankedPayload>;
   report(): RankedTrace;
   measure(options: MeasureOptions): RankedMeasurement;
   payload(answer: Answer, options: RankedOptions): RankedPayload;

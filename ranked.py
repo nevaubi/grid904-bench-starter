@@ -1,5 +1,6 @@
 """Opt-in ranked recording. Calls are local until preflight_ranked or submit_ranked."""
 from collections import Counter
+from collections.abc import Mapping
 from inspect import isawaitable
 import json
 import os
@@ -147,6 +148,21 @@ def _answer(answer, sources):
             raise ValueError("Use task codes, integer values, dates or program instructions only")
 
 
+def _entry_options(ranked_license, request_id):
+    if ranked_license != _LICENSE:
+        raise ValueError("Review the ranked-data-v1 license with the operator")
+    if type(request_id) is not str or not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", request_id):
+        raise ValueError("Provide a stable 8–100 character request ID")
+
+
+def _callbacks(bindings, wrap):
+    if bindings is None:
+        return {}
+    if not isinstance(bindings, Mapping) or any(type(key) is not str or not key for key in bindings):
+        raise TypeError("Use a mapping of callback names to tuples")
+    return {key: wrap(spec) for key, spec in bindings.items()}
+
+
 class _Entry(dict):
     """Keep the exact approved input stable even when source objects change."""
 
@@ -194,6 +210,45 @@ class Ranked(Lab):
             options["cost_micros"] = 0
         return super().tool(name, fn, **options)
 
+    def _solve(self, solve, models, tools):
+        if self._spans:
+            raise ValueError("Start a fresh recorder for each capture")
+        if not callable(solve):
+            raise TypeError("Pass a solver callback")
+
+        def wrap_model(spec):
+            if not isinstance(spec, (tuple, list)) or len(spec) != 3 or not callable(spec[2]):
+                raise TypeError("Use (provider, model_name, callback) for each model")
+            provider, name, callback = spec
+            _public(provider)
+            _specific(name)
+            return lambda *args, **kwargs: self.model(provider, name, lambda: callback(*args, **kwargs))
+
+        def wrap_tool(spec):
+            if not isinstance(spec, (tuple, list)) or len(spec) not in (2, 3) or not callable(spec[1]):
+                raise TypeError("Use (tool_name, callback[, local]) for each tool")
+            name, callback = spec[:2]
+            local = spec[2] if len(spec) == 3 else False
+            if type(local) is not bool:
+                raise TypeError("Use a boolean for local")
+            _specific(name)
+            return lambda *args, **kwargs: self.tool(name, lambda: callback(*args, **kwargs), local=local)
+
+        model_calls = _callbacks(models, wrap_model)
+        tool_calls = _callbacks(tools, wrap_tool)
+        return self.agent("solve", lambda: solve(model_calls, tool_calls))
+
+    def capture(self, solve, *, models=None, tools=None, **payload_options):
+        """Run solve(models, tools) once and build a local payload from its answer.
+
+        Bind models by name to (provider, model_name, callback) and tools to
+        (tool_name, callback[, local]). Only calls through the supplied wrappers
+        are recorded. Use a new Ranked instance for each solve.
+        """
+        _entry_options(payload_options.get("ranked_license"), payload_options.get("request_id"))
+        answer = self._solve(solve, models, tools)
+        return self.payload(answer, **payload_options)
+
     def _complete(self, size):
         if "span_limit_exceeded" in self._issues:
             raise ValueError("Ranked trace exceeded 128 spans. " + _MANUAL)
@@ -230,10 +285,7 @@ class Ranked(Lab):
     def payload(self, answer, *, source_ids, cost_basis, request_id, ranked_license,
                 model=None, input_tokens=None, output_tokens=None, cost_micros=None):
         """Build one local snapshot. Review it before authorizing an irreversible submission."""
-        if ranked_license != _LICENSE:
-            raise ValueError("Review the ranked-data-v1 license with the operator")
-        if type(request_id) is not str or not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", request_id):
-            raise ValueError("Provide a stable 8–100 character request ID")
+        _entry_options(ranked_license, request_id)
         measurement = self.measure(source_ids=source_ids, cost_basis=cost_basis, model=model,
                                    input_tokens=input_tokens, output_tokens=output_tokens, cost_micros=cost_micros)
         _answer(answer, source_ids)
@@ -242,6 +294,12 @@ class Ranked(Lab):
 
 class AsyncRanked(Ranked):
     """Use await for model, tool, skill and agent, including concurrent callbacks."""
+
+    async def capture(self, solve, *, models=None, tools=None, **payload_options):
+        """Like Ranked.capture, but await each model and tool inside the solver."""
+        _entry_options(payload_options.get("ranked_license"), payload_options.get("request_id"))
+        answer = await self._solve(solve, models, tools)
+        return self.payload(answer, **payload_options)
 
     async def _call(self, kind, provider, name, fn, **options):
         if not callable(fn):

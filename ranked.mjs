@@ -116,6 +116,17 @@ function checkAnswer(answer, sources) {
   }
 }
 
+function callbacks(bindings, wrap) {
+  if (!bindings || ![Object.prototype, null].includes(Object.getPrototypeOf(bindings)))
+    throw new TypeError('Use an object mapping callback names to tuples')
+  const calls = Object.create(null)
+  for (const [key, spec] of Object.entries(bindings)) {
+    if (!key || !Array.isArray(spec)) throw new TypeError('Use named callback tuples')
+    calls[key] = wrap(spec)
+  }
+  return calls
+}
+
 function freeze(value) {
   if (value && typeof value === 'object') {
     for (const child of Object.values(value)) freeze(child)
@@ -130,6 +141,14 @@ function snapshot(recorder, entry) {
   if (credential.test(data) || secret.test(data)) throw Error('Remove credentials before creating the request')
   entries.set(entry, recorder)
   return freeze(entry)
+}
+
+function entryOptions(options) {
+  if (options?.rankedLicense !== license) throw Error('Review the ranked-data-v1 license with the operator')
+  const { requestId } = options
+  if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId))
+    throw Error('Provide a stable 8–100 character request ID')
+  return requestId
 }
 
 export class Ranked extends Lab {
@@ -153,6 +172,30 @@ export class Ranked extends Lab {
       throw Error('Use local: true only for a zero-cost tool')
     if (local) options.costMicros = 0
     return super.tool(name, fn, options)
+  }
+  // The solver returns its answer. Only calls through these wrappers are observed.
+  async capture(solve, { models = {}, tools = {}, ...options } = {}) {
+    entryOptions(options)
+    if (this._size) throw Error('Start a fresh recorder for each capture')
+    if (typeof solve !== 'function') throw new TypeError('Pass a solver callback')
+    const modelCalls = callbacks(models, spec => {
+      const [provider, name, callback] = spec
+      if (spec.length !== 3 || typeof callback !== 'function')
+        throw new TypeError('Use [provider, modelName, callback] for each model')
+      publicLabel(provider)
+      specific(name)
+      return (...args) => this.model(provider, name, () => callback(...args))
+    })
+    const toolCalls = callbacks(tools, spec => {
+      const [name, callback, local = false] = spec
+      if (![2, 3].includes(spec.length) || typeof callback !== 'function')
+        throw new TypeError('Use [toolName, callback, local?] for each tool')
+      if (typeof local !== 'boolean') throw new TypeError('Use a boolean for local')
+      specific(name)
+      return (...args) => this.tool(name, () => callback(...args), { local })
+    })
+    const answer = await this.agent('solve', () => solve(modelCalls, toolCalls))
+    return this.payload(answer, options)
   }
   _complete(size) {
     if (this.#issues.has('span_limit_exceeded'))
@@ -181,10 +224,7 @@ export class Ranked extends Lab {
   }
 
   payload(answer, options) {
-    if (options?.rankedLicense !== license) throw Error('Review the ranked-data-v1 license with the operator')
-    const { requestId } = options
-    if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId))
-      throw Error('Provide a stable 8–100 character request ID')
+    const requestId = entryOptions(options)
     const { telemetry, trace } = this.measure(options)
     const entry = { answer: structuredClone(answer), telemetry, rankedLicense: license, idempotencyKey: requestId, trace }
     checkAnswer(entry.answer, telemetry.sourceIds)

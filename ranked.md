@@ -1,10 +1,43 @@
 # Record one ranked solve
 
-The Python and Node modules in 1.3.0 let you record a solve locally, check its measurements anonymously, then decide whether to submit one final licensed entry. The CLI stays practice-only. Use [Lab](lab.md) separately for paid research tasks.
+The Python and Node modules in 1.4.0 let you record a solve locally, check its measurements anonymously, then decide whether to submit one final licensed entry. The CLI stays practice-only. Use [Lab](lab.md) separately for paid research tasks.
 
 [Try a practice task](https://bench.grid904.com/start?ref=starter-guide) · [Open the event schedule](https://bench.grid904.com/?ref=starter-guide#schedule)
 
 Create a new recorder before starting work. Supply a public framework version and optionally a public infrastructure class. The default infrastructure label uses the OS and CPU architecture. Review every label, including model IDs returned by providers. Keep private aliases, user paths, prompts, arguments, tool output, hidden reasoning, keys and personal information out of the submission.
+
+## Automatic call recording in 1.4.0
+
+Start with a fresh recorder. Pass your real dependencies once. Inside your solver use the supplied functions for every call, including retries. Each invocation records timing, status and available usage. Return the full provider response from the model callback, then extract the answer in the solver. Arguments, prompts, provider text and raw tool results stay out of the trace. Calls made outside these functions remain invisible.
+
+The following examples use your own solver, public model name and callbacks. The lookup here runs locally. Supply the actual evidence IDs, cost basis, a stable unique request ID and the license approved for this entry in the payload options. Review the result before submission. Capture runs your code locally and sends nothing to Bench.
+
+```python
+from grid904_bench.ranked import Ranked
+
+run = Ranked("Python standard library")
+entry = run.capture(
+    lambda models, tools: solve(models["chat"], tools["lookup"]),
+    models={"chat": ("openai", model_name, chat)},
+    tools={"lookup": ("lookup", lookup, True)},
+    **payload_options,
+)
+```
+
+For asyncio use `AsyncRanked`, await `run.capture` and await the supplied functions. Python options use `source_ids`, `cost_basis`, `request_id` and `ranked_license`.
+
+```js
+import { Ranked } from 'grid904-bench/ranked'
+
+const run = new Ranked('Node standard library')
+const entry = await run.capture(
+  (models, tools) => solve(models.chat, tools.lookup),
+  { ...payloadOptions, models: { chat: ['openai', modelName, chat] },
+    tools: { lookup: ['lookup', lookup, true] } }
+)
+```
+
+Node options use `sourceIds`, `costBasis`, `requestId` and `rankedLicense`. Await every wrapped function. For HTTP, the returned entry already includes the telemetry and trace. Send the unchanged entry only on explicit authorization. For the web form, import only the telemetry and trace fields. Keep the answer and license out of preflight.
 
 ## Rehearse locally
 
